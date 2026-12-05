@@ -69,6 +69,8 @@ class AsyncAuditWorkerPool:
         self._queue: asyncio.Queue[CallAuditJob | None] = asyncio.Queue(maxsize=max_queue_size)
         self._workers: list[asyncio.Task[None]] = []
         self._results: dict[str, AuditRecord] = {}
+        self._in_flight_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._in_flight_counts: dict[tuple[str, str], int] = {}
         self.stats = WorkerPoolStats()
 
     async def start(self) -> None:
@@ -127,42 +129,57 @@ class AsyncAuditWorkerPool:
             sort_keys=True,
         )
         payload_hash = compute_payload_hash(canonical_payload)
+        dedup_key = (job.conversation_id, payload_hash)
 
-        # Fast-path idempotency check before running verification
-        existing = self._audit_store.find_existing(job.conversation_id, payload_hash)
-        if existing is not None:
-            self.stats.deduplicated_skips += 1
-            self._results[job.conversation_id] = existing
-            return
+        # Single-flight lock per (conversation_id, payload_hash) to prevent duplicate LLM calls
+        lock = self._in_flight_locks.get(dedup_key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._in_flight_locks[dedup_key] = lock
+        self._in_flight_counts[dedup_key] = self._in_flight_counts.get(dedup_key, 0) + 1
 
-        if job.turns is not None:
-            ingested = self._parser.parse(job.turns, conversation_id=job.conversation_id)
-        elif job.transcript_text is not None:
-            ingested = self._parser.parse(
-                job.transcript_text, conversation_id=job.conversation_id
-            )
-        else:
-            raise ValueError("CallAuditJob must provide either transcript_text or turns")
+        try:
+            async with lock:
+                # Fast-path idempotency check inside the per-key lock
+                existing = self._audit_store.find_existing(job.conversation_id, payload_hash)
+                if existing is not None:
+                    self.stats.deduplicated_skips += 1
+                    self._results[job.conversation_id] = existing
+                    return
 
-        snapshot = self._registry.snapshot()
-        outcome = await self._orchestrator.evaluate_call(
-            conversation_id=job.conversation_id,
-            turns=ingested.turns,
-            snapshot=snapshot,
-            tool_calls=job.tool_calls,
-            force_deep_audit=job.force_deep_audit,
-        )
+                if job.turns is not None:
+                    ingested = self._parser.parse(job.turns, conversation_id=job.conversation_id)
+                elif job.transcript_text is not None:
+                    ingested = self._parser.parse(
+                        job.transcript_text, conversation_id=job.conversation_id
+                    )
+                else:
+                    raise ValueError("CallAuditJob must provide either transcript_text or turns")
 
-        record, created = self._audit_store.record_report(
-            conversation_id=job.conversation_id,
-            payload_hash=payload_hash,
-            report=outcome.report,
-            tier_reached=outcome.tier_reached,
-            processing_ms=outcome.latency_ms,
-        )
-        if created:
-            self.stats.processed += 1
-        else:
-            self.stats.deduplicated_skips += 1
+                snapshot = self._registry.snapshot()
+                outcome = await self._orchestrator.evaluate_call(
+                    conversation_id=job.conversation_id,
+                    turns=ingested.turns,
+                    snapshot=snapshot,
+                    tool_calls=job.tool_calls,
+                    force_deep_audit=job.force_deep_audit,
+                )
 
-        self._results[job.conversation_id] = record
+                record, created = self._audit_store.record_report(
+                    conversation_id=job.conversation_id,
+                    payload_hash=payload_hash,
+                    report=outcome.report,
+                    tier_reached=outcome.tier_reached,
+                    processing_ms=outcome.latency_ms,
+                )
+                if created:
+                    self.stats.processed += 1
+                else:
+                    self.stats.deduplicated_skips += 1
+
+                self._results[job.conversation_id] = record
+        finally:
+            self._in_flight_counts[dedup_key] -= 1
+            if self._in_flight_counts[dedup_key] <= 0:
+                self._in_flight_counts.pop(dedup_key, None)
+                self._in_flight_locks.pop(dedup_key, None)
