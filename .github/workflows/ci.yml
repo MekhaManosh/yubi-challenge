@@ -1,0 +1,15 @@
+name: Docker E2E Verification
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  docker-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run production container
+        run: |
+          docker build -t yubi-voice-safety .
+          docker run --rm yubi-voice-safety

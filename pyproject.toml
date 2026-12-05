@@ -1,0 +1,9 @@
+[project]
+name = "yubi-voice-agent-safety"
+version = "1.0.0"
+description = "AI Voice Agent Safety & Invariant Verification Framework (100k+ daily calls)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
