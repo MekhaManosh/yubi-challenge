@@ -1,7 +1,7 @@
 Submission Header: Problem 4 - AI Voice Agent Safety & Invariant Verification
 Candidate Name: Mekha Manosh
 Institution & Roll Identifier: VIT - AP University | 23BCE8164
-GitHub Repository Link: [(https://github.com/MekhaManosh/yubi-challenge-voice-safety)]
+GitHub Repository Link: [(https://github.com/MekhaManosh/yubi-challenge)]
 Target Commit Hash: [See final submitted SHA / Exact 40-char SHA]
 
 ## 1. Problem Definition
