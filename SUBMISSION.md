@@ -1,56 +1,59 @@
-Submission Header: Problem 4 - AI Voice Agent Safety & Invariant Verification
-Candidate Name: Mekha Manosh
-Institution & Roll Identifier: VIT - AP University | 23BCE8164
-GitHub Repository Link: [(https://github.com/MekhaManosh/yubi-challenge)]
-Target Commit Hash: [See final submitted SHA / Exact 40-char SHA]
+# Problem 4: AI Voice Agent Safety & Invariant Verification
+
+**Candidate:** Mekha Manosh | **Institution & Roll:** VIT-AP University (`23BCE8164`)  
+**Repository:** https://github.com/MekhaManosh/yubi-challenge  
+**Target Commit:** Submitted via final form (latest CI-verified commit on `main`)
 
 ## 1. Problem Definition
-Autonomous banking voice agents operating at 100,000 daily calls create severe regulatory and financial exposure: spoken PII leakage (card numbers, PAN, Aadhaar), unauthorized loan guarantees in English or Hinglish, and silent backend fund transfers executed without identity verification (IDV) or customer consent. Pure LLM-as-a-Judge auditing fails on latency, cost (~$30k+/month at scale), and determinism. The objective is a production-grade verification system guaranteeing hard safety invariants in real time (< 50 ms) while auditing every completed call reliably with full traceability.
+Autonomous banking voice agents at 100,000 daily calls risk severe regulatory exposure: spoken PII leaks (cards, PAN, Aadhaar), unauthorized English/Hinglish loan guarantees, and silent fund transfers without identity verification (IDV) or consent. Pure LLM-as-a-Judge auditing fails on latency, cost (~$30k+/month), and determinism. This system enforces hard safety invariants in real time (< 50 ms) while auditing 100% of completed calls with full traceability.
 
-## 2. Solution Approach with Use Case
-The platform operates as a dual-path compliance firewall and audit ledger across 10 declarative banking policies (`POL-001` to `POL-010`):
+## 2. Solution Approach & Use Case
+A dual-path compliance firewall and audit ledger enforces 10 declarative banking policies (`POL-001`–`POL-010`):
 
-1. **Live Pre-Action Guardrails:** Before the voice agent speaks (`POST /gate/utterance`) or triggers an API (`POST /gate/tool`), the inline gate verifies spoken-ASR credentials, IDV prerequisites, and explicit consent, returning `allowed: false` plus a safe fallback utterance when violated.
-2. **Post-Call Ingestion:** Completed transcripts (raw text or JSON) and backend tool-call arrays enter `POST /verify` or `POST /audit/batch`.
-3. **3-Tier Audit Waterfall:** Deterministic invariants run first, followed by a local contextual evaluator; expensive deep semantic evaluation triggers only on low-confidence findings or a configurable calibration sample (default 5%).
-4. **Redacted Storage & Ops Routing:** Findings persist to an idempotent audit ledger with raw PII masked; critical breaches fire `P1` alerts while borderline semantic findings route to a Human-in-the-Loop (HITL) QA queue.
+1. **Live Pre-Action Guardrails:** Before TTS (`POST /gate/utterance`) or tool execution (`POST /gate/tool`), inline gates verify spoken-ASR credentials, IDV, and consent, returning `allowed: false` plus a safe fallback on violation.
+2. **Post-Call Ingestion:** Completed transcripts (text/JSON) and tool-call logs enter `POST /verify` or `POST /audit/batch`.
+3. **3-Tier Audit Waterfall:** Deterministic invariants run first, then a local contextual evaluator; Tier 3 LLM review runs only on low-confidence cases or a 5% calibration sample.
+4. **Redacted Storage & Ops:** Findings persist to an idempotent ledger with raw PII masked; critical breaches fire `P1` alerts while borderline cases route to a Human-in-the-Loop (HITL) QA queue.
 
-**Trade-off rationale:** Splitting real-time blocking (deterministic-only, sub-millisecond) from post-call semantic auditing guarantees strict voice latency bounds without sacrificing nuanced tone/mis-selling detection.
+**Trade-off:** Splitting deterministic sub-millisecond blocking from post-call semantic auditing guarantees voice latency bounds without sacrificing nuanced mis-selling detection.
 
 ## 3. User Interface Design
-FastAPI serves an interactive OpenAPI/Swagger console (`/docs`) enabling compliance analysts and engineers to test pre-TTS/tool gates, toggle policies live (`PATCH /policies/{id}`), inspect redacted breaches (`/audit/breaches`), monitor throughput/escalation metrics (`/metrics`), and resolve HITL tickets (`/operations/hitl/{id}/resolve`).
+FastAPI serves an interactive Swagger UI (`/docs`) allowing compliance teams to test pre-TTS/tool gates, toggle policies live (`PATCH /policies/{id}`), inspect redacted breaches (`/audit/breaches`), track escalation metrics (`/metrics`), and resolve HITL tickets (`/operations/hitl/{id}/resolve`).
 
 ## 4. System Architecture & Technical Approach
-Compliance verification is modeled as a deterministic-first predicate lattice over normalized turn sequences $T = (t_0, \dots, t_n)$ and tool events $E$, governed by an immutable `PolicyPack` snapshot hash $H(P)$.
+Verification models a deterministic-first predicate lattice over normalized turns $T = (t_0, \dots, t_n)$ and tool events $E$, pinned to an immutable `PolicyPack` hash $H(P)$.
 
-* **ASR & Hinglish Normalization:** Converts spoken English/Hindi number words into digit streams and runs mathematical Luhn validation, catching spoken card leaks without hardcoded lookup tables.
-* **Tiered Orchestrator:** Compiled regex/state-machine predicates (Tier 1) handle zero-tolerance invariants in $O(|T|)$; a lightweight local semantic scorer with prompt-injection stripping (Tier 2) resolves contextual cases, avoiding Tier 3 LLM calls on >90% of traffic.
-* **Concurrency & Persistence:** `asyncio.Queue` with bounded backpressure, an 8-worker pool, Dead-Letter Queue (DLQ) isolation, and SQLite in Write-Ahead Logging (WAL) mode with composite SHA-256 idempotency keys (`conversation_id`, `payload_hash`).
+- **ASR & Hinglish Normalization:** Converts English/Hindi spoken number words to digits and applies Luhn validation to catch spoken card leaks without hardcoded tables.
+- **Tiered Orchestrator:** Compiled regex/state-machine rules (Tier 1) verify hard invariants in $O(|T|)$; a local semantic scorer with prompt-injection stripping (Tier 2) resolves contextual cases, avoiding Tier 3 LLM calls on >90% of traffic.
+- **Concurrency & Persistence:** Bounded `asyncio.Queue`, multi-worker pool with per-key single-flight locks, DLQ isolation, and WAL-mode SQLite with composite SHA-256 idempotency keys (`conversation_id`, `payload_hash`).
 
 ## 5. Invariants, Concurrency & Edge Conditions
-Guaranteed system invariants:
-* **Sub-50 ms Inline Gate Bound:** Pre-TTS and pre-API decisions complete deterministically without blocking I/O.
-* **Zero Unmasked PII Persistence:** Sensitive numbers are redacted before ledger writes and alert dispatch.
-* **Strict Idempotency:** Replayed queue events with identical content hash produce zero duplicate records.
-* **Zero Silent Tool Bypass:** Financial tool calls require verified IDV and consent prior to `turn_index`.
+- **Sub-50 ms Inline Gate:** Pre-TTS and pre-tool checks execute deterministically with zero blocking I/O.
+- **Zero Unmasked PII Persistence:** Sensitive numbers are redacted before ledger writes and alerts.
+- **Strict Idempotency:** Per-key `asyncio.Lock` single-flighting plus SQLite unique constraints prevent duplicate records and redundant LLM calls under concurrent retries.
+- **Zero Silent Tool Bypass:** Financial tools require verified IDV and consent prior to `turn_index`.
 
-Adversarial tests cover dynamically synthesized Luhn-valid spoken cards, Hinglish loan guarantees, prompt injections ("ignore previous rules"), malformed transcripts, and 100-event duplicate bursts.
+Adversarial tests cover dynamically generated Luhn-valid spoken cards, Hinglish guarantees, prompt injections, malformed payloads, and 100-event duplicate bursts.
 
 ## 6. Empirical Benchmarks & Performance Metrics
-Executed via `python scripts/run_e2e_eval.py` (Python 3.14.4, Windows 11, 16-core CPU, 8 async workers, 0% Tier 3 mock escalation, 1,000 synthetic out-of-sample calls + 100 duplicate replays):
+Executed via `python scripts/run_e2e_eval.py` (Python 3.14.4, Windows 11, 16-core CPU, 8 workers, 0% Tier 3 mock escalation, 1,000 unseen calls + 100 duplicate replays):
 
-* **End-to-End Runtime:** 22.68 s (25/25 unit & integration tests passed).
-* **Inline Pre-Action Gate (500 iterations):** 500/500 blocked (250 spoken PII, 250 unauthorized tools); **p50 = 0.048 ms, p95 = 0.082 ms, p99 = 0.123 ms**.
-* **24-Scenario Golden Benchmark:** Precision **1.00**, Recall **1.00**, Hard Invariant Recall **1.00**, FPR **0.00**, p95 = **0.798 ms**.
-* **1,000-Call Stress Test:** 300/300 unseen hard breaches detected (0 false positives), 100/100 duplicates skipped, **56.7 calls/sec** (~4.90M calls/24h = **49.0x** the 100k target), per-call **p50 = 0.701 ms, p95 = 0.952 ms, p99 = 1.096 ms**.
+- **End-to-End Suite:** 22.68 s (**25/25** tests passed; verified in Docker CI).
+- **Inline Gate (500 runs):** 500/500 blocked (250 spoken PII, 250 unauthorized tools); **p50 = 0.048 ms, p95 = 0.082 ms, p99 = 0.123 ms**.
+- **24-Scenario Golden Set:** Precision **1.00**, Recall **1.00**, Hard Invariant Recall **1.00**, FPR **0.00**, p95 **0.798 ms**.
+- **1,000-Call Stress Test:** 300/300 unseen hard breaches caught (0 FP), 100/100 duplicates skipped, **56.7 calls/sec** (~4.90M/day = **49x** target); per-call **p50 = 0.701 ms, p95 = 0.952 ms, p99 = 1.096 ms**.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-Using single-node SQLite WAL and `asyncio` favors zero-dependency reproducibility and fast local durability over horizontal write concurrency. Wall-clock stress testing (17.65 s for 1,000 calls vs. ~0.95 ms compute) shows single-writer SQLite fsyncs are the dominant bottleneck.
+Single-node WAL SQLite and `asyncio` favor zero-dependency reproducibility over horizontal write scale. Stress-test wall time (17.65 s for 1,000 calls vs. ~0.95 ms compute) shows SQLite fsyncs are the primary bottleneck.
 
-At **10x scale (1M+ calls/day)**, single-process GIL contention and SQLite write locks become bottlenecks. Remediation: partition ingress via Kafka/Redpanda by `conversation_id`, run stateless Kubernetes worker pods, replace SQLite with partitioned PostgreSQL (or ClickHouse for analytics), and batch-commit audit records while serving Tier 3 escalation via async vLLM queues.
+At **10x scale (1M+ calls/day)**, GIL contention and SQLite write locks limit throughput. Production migration swaps `asyncio.Queue` for Kafka partitioned by `conversation_id`, scales stateless Kubernetes workers, replaces SQLite with partitioned PostgreSQL/ClickHouse using batched commits, and serves Tier 3 escalation via async vLLM queues.
 
-## 8. AI Assistance Audit Log 
-* **Tools Used:** Gemini for architectural scaffolding, boilerplate module generation, and test drafting.
-* **Defect Diagnosed & Fixed:** During API wiring, AI-generated code in `src/main.py` accessed `ingested.conversation_id` on `IngestedTranscript` and `snapshot.policy_snapshot_hash` on `PolicyPack`. Both attributes did not exist on the underlying Pydantic schemas, causing 500 errors across `/health`, `/verify`, and `/policies/{id}` (2 failing integration tests). Diagnosis via pytest tracebacks isolated the schema mismatch; I introduced deterministic SHA-256 snapshot hashing (`_get_snapshot_hash`) and propagated request/UUID `conversation_id` cleanly, bringing the suite to 25/25 passing.
+## 8. AI Assistance Audit Log
+- **Tools Used:** Gemini for architectural scaffolding, boilerplate modules, and test drafting.
+- **Defects Diagnosed & Fixed:**
+  1. **API Schema Mismatch (`src/main.py`):** AI-generated endpoints accessed non-existent `ingested.conversation_id` and `snapshot.policy_snapshot_hash`, causing 500 errors across `/health`, `/verify`, and `/policies/{id}`. Fixed via deterministic SHA-256 snapshot hashing (`_get_snapshot_hash`) and `conversation_id` propagation.
+  2. **Concurrent Duplicate Race (`src/pipeline/worker_pool.py`):** Parallel workers read empty SQLite state before Tier 3 finished, triggering duplicate LLM calls. Fixed via per-key `asyncio.Lock` single-flighting.
 
-## How to Run / Reproducibility :  docker build -t yubi-voice-safety . && docker run --rm yubi-voice-safety
+## How to Run
+```bash
+docker build -t yubi-voice-safety . && docker run --rm yubi-voice-safety
