@@ -1,6 +1,8 @@
-# AI Voice Agent Safety & Invariant Verification Platform ## How to Run / Reproducibility :  docker build -t yubi-voice-safety . && docker run --rm yubi-voice-safety
+# AI Voice Agent Safety & Invariant Verification Platform 
 
 **Yubi Engineering Campus Challenge — Problem Statement 4**
+
+## How to Run / Reproducibility :  docker build -t yubi-voice-safety . && docker run --rm yubi-voice-safety
 
 A dual-mode compliance verification framework engineered to protect and audit autonomous banking voice agents operating at **100,000+ daily calls** across English, Hinglish, noisy Speech-to-Text (ASR) transcripts, and backend tool/API invocations.
 
