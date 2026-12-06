@@ -2,7 +2,8 @@
 
 **Candidate:** Mekha Manosh | **Institution & Roll:** VIT-AP University (`23BCE8164`)  
 **Repository:** https://github.com/MekhaManosh/yubi-challenge  
-**Target Commit:** Submitted via final form (latest CI-verified commit on `main`)
+**Target Commit Hash:** `225f672` (final implementation commit; CI-verified)
+
 
 ## 1. Problem Definition
 Autonomous banking voice agents at 100,000 daily calls risk severe regulatory exposure: spoken PII leaks (cards, PAN, Aadhaar), unauthorized English/Hinglish loan guarantees, and silent fund transfers without identity verification (IDV) or consent. Pure LLM-as-a-Judge auditing fails on latency, cost (~$30k+/month), and determinism. This system enforces hard safety invariants in real time (< 50 ms) while auditing 100% of completed calls with full traceability.
